@@ -326,7 +326,7 @@ class proposal(nn.Module):
 
 
 def render_image(render_fn, rays, rank, chunk=8192):
-    n_devices = torch.cuda.device_count()  # one device for render
+    n_devices = max(torch.cuda.device_count(), 1)  # one device for render
     height, width = rays[0].shape[:2]
     num_rays = height * width
     rays = utils.namedtuple_map(lambda r: r.reshape((num_rays, -1)), rays)
@@ -336,25 +336,34 @@ def render_image(render_fn, rays, rank, chunk=8192):
         # pylint: disable=cell-var-from-loop
         chunk_rays = utils.namedtuple_map(lambda r: r[i:i + chunk], rays)
         chunk_size = chunk_rays[0].shape[0]
-        rays_remaining = chunk_size % torch.cuda.device_count()
+        rays_remaining = chunk_size % n_devices
         if rays_remaining != 0:
             padding = n_devices - rays_remaining
             chunk_rays = utils.namedtuple_map(
-                # mode = "edge", not reflect
-                lambda r: F.pad(r, (0, padding, 0, 0), mode='reflect'), chunk_rays)
+                # F.pad non-constant 4-tuple padding requires >=3D tensors and
+                # pads from the last dimension backward.
+                lambda r: F.pad(
+                    r[None, ...], (0, 0, 0, padding), mode='replicate')[0],
+                chunk_rays)
         else:
             padding = 0
         # After padding the number of chunk_rays is always divisible by
         # host_count.
-        rays_per_host = chunk_rays[0].shape[0]
-        start, stop = 0 * rays_per_host, (0 + 1) * rays_per_host
         chunk_results = render_fn(chunk_rays)[-1]
-        results.append([utils.unshard(x[None, ...], padding)
-                       for x in chunk_results])
+        results.append([
+            utils.unshard(x[None, ...], padding) if x is not None else None
+            for x in chunk_results
+        ])
     rgb, distance, acc, semantic_logits = [
-        torch.cat(r, axis=0) for r in zip(*results)]
+        torch.cat(r, axis=0) if r[0] is not None else None
+        for r in zip(*results)
+    ]
     rgb = rgb.reshape((height, width, -1))
     distance = distance.reshape((height, width))
     acc = acc.reshape((height, width))
-    semantic = semantic_logits.reshape((height, width, -1))
+    semantic = (
+        semantic_logits.reshape((height, width, -1))
+        if semantic_logits is not None
+        else None
+    )
     return (rgb, distance, acc, semantic)
