@@ -297,10 +297,13 @@ def get_reproj_conf(modes, proj_coord, base_depends, repj_depends,flow_depends=N
                     depth_mask=err_dict['depth']>tau
                     err_dict['depth']=torch.clamp(err_dict['depth'],max=tau)
                 
-                conf = err_dict[mode].max() - err_dict[mode]
-                conf = conf / conf.max()
-                confs[mode][Mask] += conf
-                masks[mode][Mask] += 1
+                if err_dict[mode].numel() > 0:
+                    conf = err_dict[mode].max() - err_dict[mode]
+                    conf_max = conf.max()
+                    if conf_max > 0:
+                        conf = conf / conf_max
+                    confs[mode][Mask] += conf
+                    masks[mode][Mask] += 1
                 
     if flow_depends is not None:
         for flow_img,flow_depth,flow_pose,flow_intr,repj_flow in zip(flow_imgs,flow_depths,flow_poses,flow_intrs,repj_flows):
@@ -343,4 +346,6 @@ def calc_depth_loss(args, backcam_mask, target_depth, pred_distance, pred_distan
     
     if args.backcam and cam_index[img_i] == 0:
         depth_loss = depth_loss[backcam_mask[target_mask]]
+    if depth_loss.numel() == 0:
+        return pred_distance.sum() * 0.0
     return depth_loss.mean()

@@ -28,7 +28,9 @@ class DepthLoss(nn.Module):
         super(DepthLoss, self).__init__()
         self.c_weight = args.coarse_depth_mult
         if(args.disparity_depth):
-            self.loss_fn = lambda x, y: torch.abs(1/x - 1/y)
+            self.loss_fn = lambda x, y: torch.abs(
+                1 / torch.clamp(x, min=1e-5) - 1 / torch.clamp(y, min=1e-5)
+            )
         else:
             self.loss_fn = lambda x, y: torch.abs(x - y)
         
@@ -45,6 +47,8 @@ class SmoothLoss(nn.Module):
         self.weight = args.smooth_lambda
 
     def forward(self, image, skymask, sel_coords_smooth, pred_distance_smooth):
+        if pred_distance_smooth.numel() == 0:
+            return pred_distance_smooth.sum() * 0.0
         target_dep_rgb = torch.tensor(image[sel_coords_smooth[:, 0], sel_coords_smooth[:, 1]])
         sky = None
         if self.use_skymask:
