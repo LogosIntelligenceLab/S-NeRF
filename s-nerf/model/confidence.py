@@ -222,4 +222,6 @@ def calc_depth_loss(args, backcam_mask, target_depth, pred_distance, pred_distan
     if args.backcam and cam_index[img_i] == 0:
         depth_loss = depth_loss[backcam_mask[target_mask]]
 
+    if depth_loss.numel() == 0:
+        return pred_distance.sum() * 0.0
     return depth_loss.mean()

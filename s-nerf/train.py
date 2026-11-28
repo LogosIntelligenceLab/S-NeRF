@@ -26,6 +26,31 @@ DEBUG = False
 np.random.seed(0)
 Rays = collections.namedtuple('Rays', ('origins', 'directions', 'viewdirs', 'radii', 'lossmult', 'near', 'far','app'))        
 
+
+def split_rgb_and_smooth_outputs(
+    sel_coords,
+    rgb_fine,
+    pred_distance,
+    pred_distance_coarse,
+    target_depth,
+    target_s,
+    n_rgb,
+):
+    """Split concatenated RGB and smoothness ray tensors at ``n_rgb``."""
+    sel_coords_smooth = sel_coords[n_rgb:,]
+    pred_distance_smooth = pred_distance[n_rgb:]
+    return (
+        sel_coords_smooth,
+        rgb_fine[:n_rgb,],
+        sel_coords[:n_rgb],
+        pred_distance[:n_rgb],
+        pred_distance_coarse[:n_rgb],
+        pred_distance_smooth,
+        target_depth[:n_rgb],
+        target_s[:n_rgb, :],
+    )
+
+
 def train(rank=None, world_size=None,seed=None):
     parser = config_parser()
     args = parser.parse_args()
@@ -151,16 +176,24 @@ def train(rank=None, world_size=None,seed=None):
 
         psnr += mse2psnr(loss)
 
-        sel_coords_smooth = sel_coords[args.N_rgb:,]
-        rgb_fine = rgb_fine[:args.N_rgb,]
-        sel_coords = sel_coords[:args.N_rgb]
-        pred_distance = pred_distance[:args.N_rgb]
-        pred_distance_coarse = pred_distance_coarse[:args.N_rgb]
-        #TODO: DEBUG: Suggest do not use Smooth Loss for now, fix it later
-        pred_distance_smooth = pred_distance[args.N_rgb:]
-
-        target_depth = target_depth[:args.N_rgb]
-        target_s = target_s[:args.N_rgb,:]
+        (
+            sel_coords_smooth,
+            rgb_fine,
+            sel_coords,
+            pred_distance,
+            pred_distance_coarse,
+            pred_distance_smooth,
+            target_depth,
+            target_s,
+        ) = split_rgb_and_smooth_outputs(
+            sel_coords,
+            rgb_fine,
+            pred_distance,
+            pred_distance_coarse,
+            target_depth,
+            target_s,
+            args.N_rgb,
+        )
 
         backcam_mask = torch.ones_like(sel_coords[:,0]).bool()
         if args.backcam and cam_index[img_i]==0:
