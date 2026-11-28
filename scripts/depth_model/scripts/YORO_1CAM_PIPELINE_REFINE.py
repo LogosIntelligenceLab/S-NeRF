@@ -37,7 +37,24 @@ from sepflow import SepFlow
 from utils.utils import InputPadder
 
 
-DEVICE = 'cuda'
+DEVICE = 'cuda' if torch.cuda.is_available() else 'cpu'
+
+
+def load_sepflow_model(args, device=None):
+    """Build SepFlow and load its checkpoint onto ``device``."""
+    if device is None:
+        device = DEVICE
+    model = torch.nn.DataParallel(SepFlow(args))
+    checkpoint = torch.load(args.model, map_location=torch.device(device))
+    msg = model.load_state_dict(checkpoint['state_dict'], strict=False)
+    print(msg)
+
+    model = model.module
+    model.to(device)
+    model.eval()
+    return model
+
+
 def load_image(imfile):
     if not os.path.exists(imfile):
         return None
@@ -437,13 +454,7 @@ def one_cam_process(args):
         os.remove(f)
     print('removed %d old files in output folder' % len(f_list))    
         
-    model = torch.nn.DataParallel(SepFlow(args))
-    msg = model.load_state_dict(torch.load(args.model)['state_dict'], strict=False)
-    print(msg)
-
-    model = model.module
-    model.cuda()
-    model.eval()
+    model = load_sepflow_model(args)
         
     im_list = np.array(np.sort(glob.glob(join(out_dir, '*im.jpg'))))
 
@@ -503,7 +514,8 @@ def one_cam_process(args):
     del flow_up
     del flow_low
     del padder
-    torch.cuda.empty_cache()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
         
 
     # Part 4.
